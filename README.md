@@ -2,7 +2,7 @@
 
 Aplicación web de turismo y planificación de viajes por 30 países, con 36 destinos y los siete destinos originales del Perú. Identidad visual azul y amarillo y logo original de MYSTIGO proporcionado por el propietario.
 
-Repositorio público: https://github.com/mytigomaps-png/mytigomaps
+Repositorio público: https://github.com/mystigo-oficial/mystigo-app
 
 ## Las 12 pantallas independientes
 
