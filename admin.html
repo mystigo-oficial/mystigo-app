@@ -11,30 +11,30 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="world.css">
   <link rel="stylesheet" href="blue-theme.css">
-  <link rel="stylesheet" href="growth.css?v=semana12-elmr">
-  <script src="growth-config.js?v=semana12-elmr" defer></script>
-  <script src="admin.js?v=semana12-elmr" defer></script>
+  <link rel="stylesheet" href="growth.css?v=semana13">
+  <link rel="stylesheet" href="week13.css?v=semana13">
+  <script src="growth-config.js?v=semana13" defer></script>
+  <script src="destinations.js?v=semana13" defer></script>
+  <script src="world.js?v=semana13" defer></script>
+  <script src="admin.js?v=semana13" defer></script>
 </head>
 <body class="growth-admin">
   <main>
     <header class="admin-header"><a href="./#inicio" class="brand"><img src="logo.png" alt="">MYSTIGO</a><a class="text-link" href="./#inicio">Volver a la app</a></header>
-    <div class="page-title"><div><div class="eyebrow">PANEL DEL EQUIPO</div><h1>Crecimiento de MYSTIGO</h1><p>Actividad de los últimos 28 días en Google Analytics.</p></div></div>
-    <section class="panel" aria-labelledby="report-title"><h2 id="report-title">Recorrido de los visitantes</h2>
+    <div class="page-title"><div><div class="eyebrow">PANEL DEL EQUIPO</div><h1>Crecimiento de MYSTIGO</h1><p>Indicadores de crecimiento calculados con los eventos reales registrados en este navegador.</p></div></div>
+    <section class="panel notice-access" aria-labelledby="access-title"><h2 id="access-title">Alcance y acceso de este panel</h2>
+      <p><strong>Datos de este navegador.</strong> MYSTIGO funciona en GitHub Pages sin servidor ni base de datos central: los eventos se guardan solo en el navegador donde ocurren. Este panel no ve la actividad de otras personas ni de otros dispositivos; esos indicadores se muestran como «No disponible».</p>
+      <p><strong>Acceso.</strong> GitHub Pages no ofrece autenticación de servidor, por lo que esta página no puede protegerse de forma segura. Por eso solo muestra conteos agregados: no expone nombres, correos ni datos personales. Para un panel protegido y estadísticas globales se necesita un backend con autenticación (por ejemplo, una base de datos con inicio de sesión).</p></section>
+    <section class="panel spacer-top" aria-labelledby="report-title"><h2 id="report-title">Recorrido de los visitantes</h2>
+      <div class="w13-filter" role="group" aria-label="Periodo"><button class="button outline small" data-period="week" aria-pressed="true">Semanal</button><button class="button outline small" data-period="month" aria-pressed="false">Mensual</button><button class="button outline small" data-period="year" aria-pressed="false">Anual</button></div>
       <p id="report-status" role="status"></p>
-      <div class="form-actions"><button id="connect" class="button">Conectar con Google Analytics</button><button id="disconnect" class="button outline" hidden>Desconectar</button></div>
       <div id="metrics"></div>
-      <p class="storage-note">Los compartidos cuentan acciones de copiar, usar el menú del teléfono o abrir WhatsApp o X. Las aperturas de invitaciones se miden por separado. Los registros corresponden a perfiles locales creados en la app.</p>
+      <h3>Gráfico de crecimiento</h3><p id="chart-caption" class="storage-note"></p><div id="growth-chart" class="w13-chart" role="img" aria-label="Eventos por periodo"></div><div class="w13-chart-labels"><span id="chart-from"></span><span id="chart-to"></span></div>
+      <h3>Destinos más populares</h3><ol id="popular"></ol>
     </section>
-    <section class="panel spacer-top"><h2>Enlace para la biografía de TikTok</h2><p>Abre MYSTIGO y permite identificar en Analytics el tráfico de la campaña.</p><label class="share-link">Enlace de campaña<input id="tiktok-campaign" readonly value="https://mystigo-oficial.github.io/mystigo-app/?utm_source=tiktok&amp;utm_medium=social&amp;utm_campaign=descubrimiento"></label></section>
-    <details class="panel spacer-top" id="settings"><summary><strong>Configurar Google Analytics 4</strong></summary>
-      <form id="settings-form" class="stack"><div class="field"><label for="measurement">ID de medición</label><input id="measurement" placeholder="G-…" pattern="G-[A-Z0-9]+" maxlength="32"></div>
-      <div class="field"><label for="property">ID numérico de la propiedad GA4</label><input id="property" inputmode="numeric" pattern="[0-9]+" maxlength="25"></div>
-      <div class="field"><label for="oauth">ID público de cliente OAuth web</label><input id="oauth" maxlength="220" pattern="[A-Za-z0-9.\-]+\.apps\.googleusercontent\.com" placeholder="…apps.googleusercontent.com"></div>
-      <p>Para leer informes, habilita Google Analytics Data API en el proyecto de Google Cloud, agrega el origen de MYSTIGO al cliente web e inicia sesión con una cuenta que pueda leer la propiedad.</p>
-      <p>La app registra las vistas de pantalla. En el flujo web de GA4 desactiva la medición mejorada para evitar eventos duplicados o automáticos. Usa un flujo dedicado a MYSTIGO.</p>
-      <div class="form-actions"><button type="submit" class="button">Guardar en este navegador</button><button type="button" class="button outline" id="export-settings">Descargar configuración del sitio</button></div>
-      <p class="storage-note">Para activar la medición para todos los visitantes, publica el archivo descargado como growth-config.js en la raíz del repositorio original.</p><p id="settings-status" role="status"></p></form>
-    </details>
+    <section class="panel spacer-top" aria-labelledby="opp-title"><h2 id="opp-title">Oportunidades de mejora</h2><div id="opportunities" class="w13-opps"></div></section>
+    <section class="panel spacer-top"><h2>Enlace para la biografía de TikTok</h2><p>Abre MYSTIGO y permite identificar el origen del tráfico de la campaña.</p><label class="share-link">Enlace de campaña<input id="tiktok-campaign" readonly value="https://mystigo-oficial.github.io/mystigo-app/?utm_source=tiktok&amp;utm_medium=social&amp;utm_campaign=descubrimiento"></label></section>
+    
     <section class="panel spacer-top"><h2>ELMR</h2><p>Emoción, Lógica, Motivación y Recompensa se aplican durante el descubrimiento y la planificación del viaje. Puedes ajustar las acciones y mediciones del curso en este navegador.</p>
       <form id="elmr-form"><div id="elmr-rows"></div><div class="form-actions"><button type="button" id="elmr-add" class="button outline">Agregar componente</button><button type="submit" class="button">Guardar ELMR</button></div><p id="elmr-status" role="status"></p></form>
     </section>
