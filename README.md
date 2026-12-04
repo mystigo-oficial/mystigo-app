@@ -244,3 +244,10 @@ Mi perfil permite salir o cambiar de perfil. Salir oculta la racha y conserva su
 Al actualizar, una racha anterior se migra únicamente si había un perfil activo en los datos existentes. Los registros anteriores sin perfil no se atribuyen a un perfil creado después. Los perfiles con su historial propio no heredan datos de otros perfiles.
 
 Son perfiles locales, sin autenticación de servidor ni sincronización entre dispositivos: no se promete recuperar la racha desde otro celular o al borrar los datos del navegador. Se mantienen las 12 rutas. Pruebas: `node test-streak-profiles.cjs`, `node test-streak.cjs`, `node test-client.cjs` y `node test-payments.cjs`.
+
+## Semana 13 — Growth Loops
+
+- **Descubre y comparte** (Inicio), **Invita a tus amigos** (Mi perfil), **Favoritos** con comparador, recomendaciones y lugares guardados, y **Mis viajes** con presupuesto, ahorro, fechas, estado y recordatorios dentro de la app (`week13.js`, `week13.css`).
+- Los eventos se guardan solo en el navegador (`mystigo.events.v2`). **No se usa Google Analytics.**
+- `admin.html` muestra indicadores de este navegador; lo que requiere datos de otros dispositivos aparece como «No disponible». GitHub Pages no permite autenticación de servidor: el panel solo muestra conteos agregados.
+- Pruebas: `node test-week13.cjs` (requiere Playwright).

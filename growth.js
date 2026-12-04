@@ -2,7 +2,6 @@
 
 (() => {
   const config = window.MYSTIGO_GROWTH || {};
-  const measurementId = /^G-[A-Z0-9]+$/.test(config.measurementId) && config.measurementId;
   const social = /^https:\/\/www\.tiktok\.com\/@[\w.]+\/?$/.test(config.tiktokUrl) && config.tiktokUrl;
   const baseUrl = new URL(location.href);
   baseUrl.search = '';
@@ -16,23 +15,26 @@
     landingUrl.searchParams.set('utm_medium', source === 'tiktok' ? 'social' : 'referral');
     landingUrl.searchParams.set('utm_campaign', source === 'tiktok' ? 'descubrimiento' : 'viaje_compartido');
   }
-  let gtag;
-  if (measurementId) {
-    window.dataLayer = window.dataLayer || [];
-    gtag = function () { window.dataLayer.push(arguments); };
-    window.gtag = gtag;
-    const tag = document.createElement('script');
-    tag.async = true;
-    tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + measurementId;
-    gtag('js', new Date());
-    gtag('config', measurementId, {
-      send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
-      page_location: landingUrl.href, page_referrer: ''
-    });
-    document.head.append(tag);
+  // Eventos reales guardados solo en este navegador (sin servicios externos de analítica).
+  const EVENTS_KEY = 'mystigo.events.v2';
+  function loadEvents() {
+    try { const v = JSON.parse(localStorage.getItem(EVENTS_KEY)); return Array.isArray(v) ? v : []; } catch { return []; }
   }
+  const dayOf = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+  // Deduplicación: las vistas se cuentan una vez por día y elemento; el resto, una vez por clave y minuto.
+  const DAILY = new Set(['page_view','destination_view','referral_open','catalog_search']);
   function event(name, params = {}) {
-    if (gtag) gtag('event', name, { ...params, send_to: measurementId });
+    try {
+      const now = new Date();
+      const uid = (typeof state !== 'undefined' && state.profile?.id) || 'visitante';
+      const item = params.destination_id || params.item_id || params.method || params.content_type || params.page_title || '';
+      const key = [name, uid, item, DAILY.has(name) ? dayOf(now) : now.toISOString().slice(0,16)].join('|');
+      const list = loadEvents();
+      if (list.some(e => e.k === key)) return false;
+      list.push({k:key, t:name, u:uid, i:String(item).slice(0,60), m:params.method ? String(params.method).slice(0,20) : undefined, c:params.content_type ? String(params.content_type).slice(0,20) : undefined, at:now.toISOString()});
+      localStorage.setItem(EVENTS_KEY, JSON.stringify(list.slice(-5000)));
+      return true;
+    } catch { return false; }
   }
   window.MystigoMetrics = { event };
   let lastRoute;
@@ -91,6 +93,8 @@
   function inviteUrl(d, plan, channel) {
     const url = baseUrl.protocol === 'file:' ? new URL('https://mystigo-oficial.github.io/mystigo-app/') : new URL(baseUrl);
     url.search = new URLSearchParams({utm_source:channel,utm_medium:'referral',utm_campaign:'viaje_compartido'});
+    const ref = window.MystigoReferral?.code();
+    if (ref) url.searchParams.set('ref',ref);
     const fields = new URLSearchParams({de:'amigo'});
     if (plan) fields.set('ruta',encodeDays(d,plan.days));
     url.hash = 'destino/' + d.id + '?' + fields;
@@ -171,6 +175,7 @@
   }
   function shareEvent(channel) {
     event('share',{method:channel,content_type:activeShare.plan?'itinerary':'destination',item_id:activeShare.d.id});
+    window.MystigoReferral?.shared(channel);
   }
   async function shareAction(action) {
     if (!activeShare) return;
@@ -197,7 +202,7 @@
   const existingHome = home;
   home = () => existingHome().replace('<section class="panel automatic-explanation">',campaigns()+'<section class="panel automatic-explanation">');
   const existingHelp = helpView;
-  helpView = () => existingHelp() + `<section class="panel spacer-top"><h2>Medición de la app</h2><p>${measurementId?'Google Analytics mide las pantallas y las interacciones con el catálogo. Los eventos de MYSTIGO omiten nombres, correos, presupuestos y búsquedas escritas.':'La medición de Google Analytics está pendiente de configuración.'}</p><a class="text-link" href="./admin.html">Panel del equipo MYSTIGO</a></section>`;
+  helpView = () => existingHelp() + `<section class="panel spacer-top"><h2>Medición de la app</h2><p>Los eventos de uso se guardan únicamente en este navegador y omiten nombres, correos, presupuestos y búsquedas escritas. MYSTIGO no utiliza Google Analytics.</p><a class="text-link" href="./admin.html">Panel del equipo MYSTIGO</a></section>`;
 
   document.addEventListener('submit', e => {
     if (e.target.id !== 'catalog-search') return;

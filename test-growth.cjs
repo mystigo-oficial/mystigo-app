@@ -10,7 +10,6 @@ function start(hash = '', analytics = false) {
   app.context.document.createElement = () => ({});
   app.context.document.head = {append(){}};
   app.run(fs.readFileSync('growth-config.js','utf8'));
-  if (analytics) app.context.window.MYSTIGO_GROWTH = {measurementId:'G-TEST',tiktokUrl:'https://www.tiktok.com/@mystigo0'};
   app.run(fs.readFileSync('growth.js','utf8'));
   return app;
 }
@@ -18,7 +17,8 @@ const noTag=start();
 assert.equal(noTag.context.window.dataLayer,undefined);
 assert(noTag.run('home()').includes('https://www.tiktok.com/@mystigo0'));
 const app=start('',true);
-const events=()=>app.context.window.dataLayer.filter(entry=>entry[0]==='event');
+const logOf=a=>{try{return JSON.parse(a.context.localStorage.getItem('mystigo.events.v2'))||[];}catch{return [];}};
+const events=()=>logOf(app).map(e=>['event',e.t,e]);
 assert.equal(events().filter(e=>e[1]==='page_view').length,1);
 app.run('render();render()');
 assert.equal(events().filter(e=>e[1]==='page_view').length,1);
@@ -49,7 +49,7 @@ assert(shared.includes('UNA INVITACIÓN PARA TI') && shared.includes('Día 7'));
 const expected=Array.from(app.run('sharedPlan.days.flatMap(d=>d.items.map(i=>i.name))'));
 let from=0;
 for(const name of expected){const pos=shared.indexOf(name,from);assert(pos>=from,name);from=pos+name.length;}
-assert(receiver.context.window.dataLayer.every(entry=>!JSON.stringify(entry).includes('ruta=')));
+assert(logOf(receiver).every(entry=>!JSON.stringify(entry).includes('ruta=')));
 assert(start('#destino/cusco?de=amigo&ruta=999.0-1200').els['#main'].innerHTML.includes('recorrido del enlace está incompleto'));
 const initial=events().length;
 app.context.document.querySelector('#modal .share-link input').select=()=>{};
@@ -63,7 +63,7 @@ for(const handler of app.events.submit)handler({target:profile,preventDefault(){
 for(const handler of app.events.submit)handler({target:profile,preventDefault(){}});
 assert.equal(events().filter(e=>e[1]==='sign_up').length,1);
 assert(!JSON.stringify(events()).includes('Nombre privado')&&!JSON.stringify(events()).includes('privado@example.test'));
-console.log('PASS: scopes, tags, budget, seven-day edited shares, first visit, invalid links, TikTok, GA4 disabled until configured, deduplicated events and privacy.');
+console.log('PASS: scopes, tags, budget, seven-day edited shares, first visit, invalid links, TikTok, local event log without Google Analytics, deduplicated events and privacy.');
 const landing=app.run('home()');
 assert(landing.includes('data-action="watch-trailer"') && landing.includes('https://www.ytuqueplanes.com/ofertas'));
 click(button('watch-trailer'));

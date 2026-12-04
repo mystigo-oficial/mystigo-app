@@ -2,140 +2,179 @@
 
 (() => {
   const $ = id => document.getElementById(id);
-  const empty = 'Sin datos registrados';
+  const NONE = 'Sin datos registrados', NA = 'No disponible';
   const fmt = new Intl.NumberFormat('es-PE');
-  const settingsKey = 'mystigo.growth.settings';
   const elmrKey = 'mystigo.growth.elmr.v2';
   function read(key,fallback) {
     try { return JSON.parse(localStorage.getItem(key)) ?? fallback; }
     catch { return fallback; }
   }
-  const deployed = window.MYSTIGO_GROWTH || {};
-  let settings = {...deployed,...read(settingsKey,{})};
-  let token = '', request = 0, identity, script;
-  const oauthScope = 'https://www.googleapis.com/auth/analytics.readonly';
-  const stages = [
-    ['Adquisición', [['Vistas de pantalla','page_view'],['Clics para registrarse','register_click']]],
-    ['Activación', [['Usuarios que guardaron sus preferencias','activated'],['Búsquedas en el catálogo','catalog_search'],['Solicitudes de descubrir un destino','discovery_start'],['Fichas de destino vistas','destination_view']]],
-    ['Retención', [['Usuarios recurrentes','returning']]],
-    ['Referencia', [['Clics en «Compartir mi destino»','share_click'],['Acciones de compartir','share'],['Aperturas de invitaciones','referral_open']]],
-    ['Conversión', [['Registros completados','sign_up']]],
-    ['ELMR', [['Reproducciones del adelanto','elmr_video_play'],['Consultas sobre la recomendación','elmr_logic_open'],['Visitas a promociones','elmr_offer_visit'],['Consultas de servicios de reserva','elmr_booking_visit']]]
-  ];
   function element(tag, text, css) {
     const node = document.createElement(tag);
     if (text !== undefined) node.textContent = text;
     if (css) node.className=css;
     return node;
   }
-  function draw(values={}) {
-    const root=$('metrics');
+  const events = (() => { const v = read('mystigo.events.v2', []); return Array.isArray(v) ? v : []; })();
+  const app = read('mystigo.v1', {}) || {};
+  const profiles = Array.isArray(app.streakProfiles) ? app.streakProfiles : [];
+  const DAY = 864e5;
+  let period = 'week';
+
+  const cfg = {
+    week: {label:'Últimos 7 días', days:7, buckets:7, unit:'day'},
+    month: {label:'Últimos 30 días', days:30, buckets:30, unit:'day'},
+    year: {label:'Últimos 12 meses', days:365, buckets:12, unit:'month'}
+  };
+  const startOfDay = d => { const x = new Date(d); x.setHours(0,0,0,0); return x; };
+  function range(p) {
+    const end = new Date(); end.setHours(23,59,59,999);
+    let start;
+    if (cfg[p].unit === 'month') { start = new Date(end.getFullYear(), end.getMonth() - 11, 1); }
+    else { start = startOfDay(new Date(end.getTime() - (cfg[p].days - 1) * DAY)); }
+    return [start, end];
+  }
+  const inRange = (e, [s, t]) => { const d = new Date(e.at); return d >= s && d <= t; };
+  const count = (list, type, pred = () => true) => list.filter(e => e.t === type && pred(e)).length;
+  const distinct = (list, key) => new Set(list.map(e => e[key])).size;
+
+  function indicators(list) {
+    const week = events.filter(e => inRange(e, [startOfDay(new Date(Date.now() - 6 * DAY)), new Date()]));
+    const month = events.filter(e => inRange(e, [startOfDay(new Date(Date.now() - 29 * DAY)), new Date()]));
+    const named = list.filter(e => e.u !== 'visitante');
+    const days = {};
+    for (const e of named) (days[e.u] ||= new Set()).add(e.at.slice(0, 10));
+    const shares = list.filter(e => e.t === 'share'), invites = count(list, 'invite_shared') + shares.length;
+    const views = count(list, 'page_view');
+    return {
+      stages: [
+        ['Adquisición', [
+          ['Vistas de pantalla (este navegador)', views || null],
+          ['Clics para registrarse', count(list,'register_click') || null],
+          ['Aperturas de invitaciones (este navegador)', count(list,'referral_open') || null, 'Las aperturas en otros dispositivos: ' + NA + ' (requiere almacenamiento compartido).'],
+          ['Porcentaje de conversión de visitantes a registrados', NA, 'Requiere contar visitantes de todos los dispositivos.']
+        ]],
+        ['Activación', [
+          ['Usuarios que guardaron sus preferencias', distinct(list.filter(e => e.t === 'preferences_saved'), 'u') || null],
+          ['Destinos consultados', count(list,'destination_view') || null],
+          ['Itinerarios creados', count(list,'plan_created') || null],
+          ['Búsquedas en el catálogo', count(list,'catalog_search') || null],
+          ['Comparaciones de destinos', count(list,'compare_destinations') || null]
+        ]],
+        ['Retención', [
+          ['Usuarios activos', distinct(named, 'u') || null],
+          ['Usuarios recurrentes (2 o más días)', Object.values(days).filter(s => s.size >= 2).length || null],
+          ['Destinos favoritos guardados', count(list,'favorite_add') || null],
+          ['Actualizaciones de viajes y ahorro', count(list,'trip_updated') || null]
+        ]],
+        ['Referencia', [
+          ['Invitaciones compartidas', invites || null],
+          ['Viajes compartidos (destinos e itinerarios)', shares.length || null],
+          ['Usuarios registrados mediante invitaciones (este navegador)', count(list,'referral_signup') || null, 'Total global: ' + NA + '.'],
+          ['Clics en «Compartir mi destino»', count(list,'share_click') || null]
+        ]],
+        ['Conversión', [
+          ['Total de usuarios registrados (perfiles en este navegador)', profiles.length || null],
+          ['Nuevos usuarios en 7 días', count(week,'sign_up') || null],
+          ['Nuevos usuarios en 30 días', count(month,'sign_up') || null],
+          ['Registros completados en el periodo', count(list,'sign_up') || null]
+        ]],
+        ['ELMR', [
+          ['Reproducciones del adelanto', count(list,'elmr_video_play') || null],
+          ['Consultas sobre la recomendación', count(list,'elmr_logic_open') || null],
+          ['Visitas a promociones', count(list,'elmr_offer_visit') || null],
+          ['Clics hacia servicios de reserva', count(list,'elmr_booking_visit') || null]
+        ]]
+      ],
+      invites, shares
+    };
+  }
+  function draw(list) {
+    const data = indicators(list), root = $('metrics');
     root.replaceChildren();
-    for (const [name, entries] of stages) {
-      const group=element('section',undefined,'metric-stage');
-      group.append(element('h3',name));
-      const list=element('dl');
-      for (const [label,key] of entries) {
-        const tile=element('div');
-        tile.append(element('dt',label),element('dd',Number.isFinite(values[key])?fmt.format(values[key]):empty));
-        list.append(tile);
+    for (const [name, entries] of data.stages) {
+      const group = element('section', undefined, 'metric-stage');
+      group.append(element('h3', name));
+      const dl = element('dl');
+      for (const [label, value, note] of entries) {
+        const tile = element('div');
+        const dd = element('dd', value === NA ? NA : Number.isFinite(value) ? fmt.format(value) : NONE);
+        if (value === NA) dd.className = 'na';
+        tile.append(element('dt', label), dd);
+        if (note) tile.append(element('small', note));
+        dl.append(tile);
       }
-      group.append(list); root.append(group);
+      group.append(dl); root.append(group);
     }
+    return data;
   }
-  function editableSettings() {
-    return {...deployed,measurementId:$('measurement').value.trim(),propertyId:$('property').value.trim(),oauthClientId:$('oauth').value.trim()};
-  }
-  function ready() {
-    return /^\d+$/.test(settings.propertyId) && /^[a-z0-9.-]+\.apps\.googleusercontent\.com$/i.test(settings.oauthClientId);
-  }
-  function stopSession() {
-    request++; token=''; identity=null; draw();
-    $('disconnect').hidden=true; $('connect').disabled=!ready();
-    $('connect').textContent='Conectar con Google Analytics';
-    $('report-status').textContent=ready()?'Inicia sesión en Google para consultar la propiedad.':'Pendiente de configurar la propiedad GA4 y el cliente OAuth de lectura.';
-  }
-  // Loading GIS separately keeps all visitor pages independent of the reporting login.
-  function loadIdentity() {
-    if (!ready() || script) return;
-    script=document.createElement('script');
-    script.src='https://accounts.google.com/gsi/client';
-    script.async=true;
-    script.onload=()=>{ if(ready()) $('connect').disabled=false; };
-    script.onerror=()=>{script.remove();script=null;$('report-status').textContent='No se pudo cargar el acceso de Google. Pulsa Conectar para reintentar.';};
-    document.head.append(script);
-  }
-  function filter(name,value) {
-    return {filter:{fieldName:name,stringFilter:{matchType:'EXACT',value}}};
-  }
-  async function runReport(body,accessToken) {
-    const property=settings.propertyId;
-    const response=await fetch('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runReport',{
-      method:'POST',headers:{Authorization:'Bearer '+accessToken,'Content-Type':'application/json'},
-      body:JSON.stringify({dateRanges:[{startDate:'27daysAgo',endDate:'today'}],...body})
-    });
-    if (!response.ok) throw new Error(String(response.status));
-    return response.json();
-  }
-  async function refresh() {
-    const sequence=++request;
-    draw(); $('report-status').textContent='Consultando Google Analytics…'; $('connect').disabled=true;
-    const appFilter={filter:{fieldName:'pageLocation',stringFilter:{matchType:'BEGINS_WITH',value:new URL('./',location.href).href}}};
-    const combined=f=>({andGroup:{expressions:[appFilter,f]}});
-    try {
-      const [events,retention]=await Promise.all([
-        runReport({dimensions:[{name:'eventName'}],metrics:[{name:'eventCount'},{name:'totalUsers'}],dimensionFilter:appFilter,limit:'1000'},token),
-        runReport({metrics:[{name:'totalUsers'}],dimensionFilter:combined(filter('newVsReturning','returning'))},token)
-      ]);
-      if(sequence!==request)return;
-      const values={};
-      for(const row of events.rows||[]) {
-        const name=row.dimensionValues[0].value;
-        values[name]=Number(row.metricValues[0].value);
-        if(name==='preferences_saved')values.activated=Number(row.metricValues[1].value);
-      }
-      if(retention.rows?.length && Number(retention.rows[0].metricValues[0].value)>0)values.returning=Number(retention.rows[0].metricValues[0].value);
-      draw(values);
-      $('report-status').textContent=Object.keys(values).length?'Informe actualizado · últimos 28 días.':'Google Analytics aún no devuelve actividad para este sitio en el período.';
-    } catch(err) {
-      if(sequence!==request)return;
-      if(err.message==='401')stopSession();
-      $('report-status').textContent=err.message==='401'?'La sesión caducó. Vuelve a conectar.':err.message==='403'?'Google no autorizó el informe. Revisa el acceso de lectura a la propiedad y la activación de Google Analytics Data API.':'No se pudo consultar el informe. Revisa la propiedad y la conexión.';
-    } finally {
-      if(sequence===request){$('connect').disabled=false;$('connect').textContent=token?'Actualizar informe':'Conectar con Google Analytics';}
+  function drawChart(list) {
+    const [start] = range(period), unit = cfg[period].unit, n = cfg[period].buckets, buckets = Array(n).fill(0), labels = [];
+    for (let i = 0; i < n; i++) {
+      const d = unit === 'month' ? new Date(start.getFullYear(), start.getMonth() + i, 1) : new Date(start.getTime() + i * DAY);
+      labels.push(unit === 'month' ? d.toLocaleDateString('es-PE', {month:'short', year:'2-digit'}) : d.toLocaleDateString('es-PE', {day:'numeric', month:'short'}));
     }
+    for (const e of list) {
+      if (!['sign_up','invite_shared','share','plan_created','favorite_add','trip_updated','referral_signup'].includes(e.t)) continue;
+      const d = new Date(e.at);
+      const i = unit === 'month' ? (d.getFullYear() - start.getFullYear()) * 12 + d.getMonth() - start.getMonth() : Math.floor((startOfDay(d) - start) / DAY);
+      if (i >= 0 && i < n) buckets[i]++;
+    }
+    const max = Math.max(...buckets), chart = $('growth-chart');
+    chart.replaceChildren();
+    $('chart-caption').textContent = max ? 'Acciones de crecimiento por ' + (unit === 'month' ? 'mes' : 'día') + ' (registros, invitaciones, compartidos, itinerarios, favoritos y actualizaciones de viaje).' : NONE + ' en este periodo.';
+    buckets.forEach((v, i) => { const bar = element('div'); bar.style.height = max ? Math.max(2, v / max * 100) + '%' : '2px'; bar.title = labels[i] + ': ' + v; chart.append(bar); });
+    $('chart-from').textContent = labels[0]; $('chart-to').textContent = labels[n - 1];
   }
-  $('connect').addEventListener('click',()=>{
-    if(token){refresh();return;}
-    const googleAuth=window.google?.accounts?.oauth2;
-    if(!googleAuth){loadIdentity();$('report-status').textContent='Esperando la conexión con Google. Vuelve a pulsar Conectar.';return;}
-    const generation=request;
-    identity=googleAuth.initTokenClient({client_id:settings.oauthClientId,scope:oauthScope,
-      callback:response=>{
-        if(generation!==request)return;
-        if(!response.access_token){$('report-status').textContent='Google no autorizó la consulta.';return;}
-        token=response.access_token; $('disconnect').hidden=false;refresh();
-      },
-      error_callback:()=>{if(generation===request)$('report-status').textContent='Se cerró el acceso de Google. Puedes conectar cuando quieras.';}
-    });
-    identity.requestAccessToken();
-  });
-  $('disconnect').addEventListener('click',stopSession);
-  $('measurement').value=settings.measurementId||'';
-  $('property').value=settings.propertyId||'';
-  $('oauth').value=settings.oauthClientId||'';
-  $('settings-form').addEventListener('submit',e=>{
-    e.preventDefault();settings=editableSettings();stopSession();loadIdentity();
-    try {localStorage.setItem(settingsKey,JSON.stringify(settings));$('settings-status').textContent='Ajustes del panel guardados en este navegador.';}
-    catch {$('settings-status').textContent='Ajustes aplicados únicamente a esta sesión.';}
-  });
-  $('export-settings').addEventListener('click',()=>{
-    if(!$('settings-form').reportValidity())return;
-    const content='window.MYSTIGO_GROWTH = Object.freeze('+JSON.stringify(editableSettings(),null,2)+');\n';
-    const url=URL.createObjectURL(new Blob([content],{type:'text/javascript'}));
-    const link=element('a'); link.href=url;link.download='growth-config.js';link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),2000);
-  });
+  function popular(list) {
+    const counts = {};
+    for (const e of list) if (e.t === 'destination_view' || e.t === 'favorite_add') counts[e.i] = (counts[e.i] || 0) + 1;
+    const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const ol = $('popular'); ol.replaceChildren();
+    if (!top.length) { ol.append(element('li', NONE)); return top; }
+    for (const [id, n] of top) ol.append(element('li', labelOf(id) + ' · ' + n + (n === 1 ? ' interacción' : ' interacciones')));
+    return top;
+  }
+  const labelOf = id => {
+    const d = typeof MYSTIGO_DESTINATIONS !== 'undefined' && MYSTIGO_DESTINATIONS.find(x => x.id === id);
+    if (d) return d.name;
+    const s = String(id).replace(/^world-/, '').replace(/-/g, ' ');
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  function opportunities(list, data, top) {
+    const out = [], c = t => count(list, t);
+    const methods = {};
+    for (const e of list) if ((e.t === 'share' || e.t === 'invite_shared') && e.m) methods[e.m] = (methods[e.m] || 0) + 1;
+    const bestMethod = Object.entries(methods).sort((a, b) => b[1] - a[1])[0];
+    out.push(['Estrategias con mejores resultados', bestMethod ? `El canal más usado para compartir es «${bestMethod[0]}» (${bestMethod[1]} acciones). Refuerza ese canal con mensajes y botones visibles.` : NONE + '.']);
+    out.push(['Destinos con mayor interés', top.length ? `${labelOf(top[0][0])} lidera con ${top[0][1]} interacciones. Priorízalo en las campañas y en «Descubre y comparte».` : NONE + '.']);
+    const funnel = [['vistas', c('page_view')], ['clics para registrarse', c('register_click')], ['registros', c('sign_up')], ['preferencias guardadas', c('preferences_saved')], ['itinerarios creados', c('plan_created')]];
+    let drop = null;
+    for (let i = 1; i < funnel.length; i++) if (funnel[i - 1][1] > 0 && (!drop || funnel[i][1] / funnel[i - 1][1] < drop.r)) drop = {from:funnel[i - 1], to:funnel[i], r:funnel[i][1] / funnel[i - 1][1]};
+    out.push(['Etapas donde disminuye la participación', drop && drop.r < 1 ? `Entre «${drop.from[0]}» (${drop.from[1]}) y «${drop.to[0]}» (${drop.to[1]}) se pierde la mayor parte de la participación registrada.` : NONE + ' suficientes para comparar etapas.']);
+    out.push(['Rendimiento de las invitaciones', data.invites ? `${data.invites} invitaciones compartidas. Aperturas y registros de otros dispositivos: ${NA} (requiere almacenamiento compartido). No se estiman cifras.` : NONE + '.']);
+    const clicks = c('register_click'), regs = c('sign_up');
+    out.push(['Oportunidades para mejorar la conversión', clicks > regs ? `${clicks - regs} clics para registrarse no terminaron en un registro. Simplifica el formulario de perfil.` : clicks ? 'Los clics para registrarse terminan en registros. Aumenta las visitas desde TikTok y enlaces compartidos.' : NONE + '.']);
+    const plans = c('plan_created'), upd = c('trip_updated');
+    out.push(['Oportunidades para mejorar la retención', plans > 0 && upd === 0 ? `Hay ${plans} itinerarios guardados y ninguna actualización de ahorro. Recuerda registrar el ahorro en «Mis viajes».` : upd ? `Se registraron ${upd} actualizaciones de viajes. Mantén los recordatorios dentro de la app.` : NONE + '.']);
+    const tips = [];
+    if (!data.invites) tips.push('anima a los usuarios a compartir su código de invitación');
+    if (!c('favorite_add')) tips.push('destaca el botón de favoritos en las tarjetas');
+    if (!c('compare_destinations')) tips.push('promueve el comparador de destinos');
+    out.push(['Recomendaciones para optimizar el crecimiento', tips.length ? 'Siguiente paso: ' + tips.join('; ') + '.' : 'Los flujos principales ya registran actividad. Para medir crecimiento global se necesita almacenamiento compartido.']);
+    const root = $('opportunities'); root.replaceChildren();
+    for (const [h, p] of out) { const a = element('article'); a.append(element('h3', h), element('p', p)); root.append(a); }
+  }
+  function refresh() {
+    const list = events.filter(e => inRange(e, range(period)));
+    $('report-status').textContent = events.length ? cfg[period].label + ' · ' + fmt.format(list.length) + ' eventos en este navegador.' : NONE + ': aún no hay eventos en este navegador.';
+    const data = draw(list); drawChart(list); const top = popular(list); opportunities(list, data, top);
+  }
+  document.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => {
+    period = b.dataset.period;
+    document.querySelectorAll('[data-period]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    refresh();
+  }));
   function addRow(data={},focus=false) {
     const row=element('fieldset',undefined,'elmr-row');
     row.append(element('legend','Componente del curso'));
@@ -172,5 +211,5 @@
     try {localStorage.setItem(elmrKey,JSON.stringify(values));$('elmr-status').textContent=values.length?'ELMR guardado en este navegador.':'Agrega un componente para guardar tu configuración.';}
     catch {$('elmr-status').textContent='El navegador no permitió guardar el borrador.';}
   });
-  stopSession();loadIdentity();
+  refresh();
 })();
