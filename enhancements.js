@@ -135,7 +135,7 @@ function buildItinerary(spec){
   const plans=Array.from({length:days},(_,i)=>{const index=order[i],b=dest.blocks[index];return b?{title:b.title,block:index,full:!!b.full,extra:!!b.extra,items:b.items.map(a=>({time:a[0],name:a[1],note:a[2]}))}:{title:'Un día a tu ritmo',block:null,full:false,extra:false,items:[{time:'10:00',name:'Tiempo libre en '+dest.name,note:'Consulta una experiencia local según tus intereses y disponibilidad.'},{time:'13:00',name:'Almuerzo y descanso',note:'Elige según tu presupuesto.'},{time:'16:00',name:'Paseo por '+dest.name,note:'Deja margen para desplazamientos y descanso.'}]};});
   return {id:crypto.randomUUID?crypto.randomUUID():String(Date.now()),dest:dest.id,date,people,budget,style:spec.style||'Moderado',mood:spec.mood||'Descansar',interests,days:plans,cost:tripEstimate(dest,days,people,spec.style),status:'preview',created:new Date().toISOString(),surprise:!!spec.surprise,reasons:spec.reasons||[],omitted:chosen.filter(k=>!plans.some(d=>d.block===Number(k.split('|')[1]))).map(k=>{const [,b,i]=k.split('|');return dest.blocks[b]?.items[i]?.[1];}).filter(Boolean)};
 }
-function publishLocalPlan(plan){if(!plan){toast('Revisa los datos de tu viaje.');return;}currentPlan=plan;saveCurrent(false);log('itinerario_creado',destination(plan.dest).name);navigate('plan/'+plan.id);}
+function publishLocalPlan(plan){if(!plan){toast('Revisa los datos de tu viaje.');return;}if(state.profile?.id && !plan.rewardOwner)plan.rewardOwner=state.profile.id;currentPlan=plan;saveCurrent(false);log('itinerario_creado',destination(plan.dest).name);navigate('plan/'+plan.id);}
 createPlan=function(form){const f=new FormData(form);publishLocalPlan(buildItinerary({dest:f.get('dest'),date:f.get('date'),days:Number(f.get('days')),people:Number(f.get('people')),budget:Number(f.get('budget')),style:f.get('style'),mood:f.get('mood')||'Descansar',interests:$$('#plan-interests .choice[aria-pressed="true"]').map(b=>b.dataset.value)}));};
 function surpriseCandidates(options=travelDefaults()){
  const types=state.prefs.types||[],activities=state.prefs.activities||[];
@@ -182,10 +182,11 @@ function addNotice(notice,device=false){
   void MystigoSound.play({queue:true});
   if(device&&state.notificationPrefs.device&&typeof Notification!=='undefined'&&Notification.permission==='granted')showDeviceNotice(item);
 }
-function updateNotificationBadge(){const count=state.notifications.filter(n=>!n.read).length,b=$('#notification-count'),button=$('#notification-button');if(b){b.textContent=count>9?'9+':String(count);b.hidden=!count;}if(button)button.setAttribute('aria-label',`Notificaciones${count?', '+count+' sin leer':''}`);}
+function visibleNotices(){return state.notifications.filter(n=>!n.owner||n.owner===state.profile?.id);}
+function updateNotificationBadge(){const count=visibleNotices().filter(n=>!n.read).length,b=$('#notification-count'),button=$('#notification-button');if(b){b.textContent=count>9?'9+':String(count);b.hidden=!count;}if(button)button.setAttribute('aria-label',`Notificaciones${count?', '+count+' sin leer':''}`);}
 function notificationSoundControls(id){return `<div class="spacer-top"><label class="checkbox-line"><input id="${id}" data-notification-sound type="checkbox" ${state.notificationPrefs.sound?'checked':''}> Sonido de notificaciones</label><button class="button outline small spacer-top" data-action="test-notification-sound">Probar sonido</button><p class="storage-note">Dos notas suaves para avisos nuevos mientras usas Mystigo. Toca la app para habilitar el audio; puedes silenciarlo aquí. El sonido de los avisos del sistema depende de tu dispositivo.</p></div>`;}
 function openNotifications(){
-  const notices=state.notifications;
+  const notices=visibleNotices();
   openModal(`<div class="eyebrow">UN PEQUEÑO IMPULSO PARA TU PRÓXIMA HISTORIA</div><h2>Tus notificaciones.</h2><p>Ideas personalizadas y avisos de tus viajes guardados.</p><div class="notification-list">${notices.length?notices.slice(0,20).map(n=>`<article class="notification-item ${n.read?'':'unread'}"><span class="notification-symbol">${icon(n.type==='trip'?'clock':'bell')}</span><div><h3>${esc(n.title)}</h3><p>${esc(n.body)}</p><small>${new Date(n.at).toLocaleDateString('es-PE')}</small>${n.route?`<button class="text-link" data-action="open-notice" data-id="${esc(n.id)}">${n.type==='idea'&&n.route==='itinerarios'?'Preparar mi sorpresa':'Ver detalle'}</button>`:''}</div></article>`).join(''):'<div class="notice">Todavía no tienes avisos. Guarda un itinerario o actualiza tus preferencias para recibir ideas aquí.</div>'}</div><div class="form-actions"><button class="button outline small" data-action="read-notices">Marcar todas como leídas</button><button class="button small" data-action="enable-device-notifications">Activar avisos del dispositivo</button></div><p class="storage-note">Los avisos se generan al entrar o mientras usas Mystigo. Para recordatorios con la app cerrada, añade tu viaje al calendario. El sistema o navegador puede limitar los avisos del dispositivo.</p>${notificationSoundControls('inbox-sound')}`);
   $('#notification-button')?.setAttribute('aria-expanded','true');
 }
@@ -202,6 +203,7 @@ async function enableDeviceNotifications(){
   }catch{toast('No se pudo activar el aviso del dispositivo. Puedes usar la campana de Mystigo.');}
 }
 function localReminders(){
+  window.MystigoRewards?.notify();
   state.plans.forEach(p=>{const days=Math.round((new Date(p.date+'T12:00:00')-new Date(today()+'T12:00:00'))/86400000);if(days>=0&&days<=2)addNotice({id:`trip:${p.id}:${today()}`,type:'trip',title:days===0?'Tu viaje empieza hoy':'Tu próxima aventura se acerca',body:`${destination(p.dest).name} · ${days===0?'revisa tu itinerario':'faltan '+days+' día(s)'}. Confirma tus reservas con los proveedores.`,route:'plan/'+p.id},true);});
   const p=travelDefaults(),interests=state.prefs.types.join(' y ').toLowerCase();
   const messages=hasTravelPreferences()?[['Tu próxima escapada te está esperando',`¿Te apetece disfrutar de ${interests||p.mood.toLowerCase()}? Mystigo prepara varias opciones según tus gustos y presupuesto.`],['Este fin de semana puede tener otra historia','Haz espacio para una escapada. Pulsa y descubre los viajes que Mystigo puede preparar para ti.'],['Tus ganas de viajar ya tienen un punto de partida',`Con tu presupuesto de ${money(p.tripBudget)} en destino, descubre propuestas que conecten contigo.`]]:[['Tu próxima historia empieza con tus gustos','Cuéntanos una vez qué disfrutas y cuánto puedes destinar al viaje. Mystigo preparará tus próximas sorpresas.']];
@@ -234,8 +236,8 @@ document.addEventListener('click',event=>{
   else if(action==='surprise-weekend')generateSurprise('weekend');
   else if(action==='choose-surprise')chooseSurprise(b.dataset.id);
   else if(action==='notifications')openNotifications();
-  else if(action==='read-notices'){state.notifications.forEach(n=>n.read=true);persist();openNotifications();updateNotificationBadge();}
-  else if(action==='open-notice'){const n=state.notifications.find(x=>x.id===b.dataset.id);if(n){n.read=true;persist();navigate(safeReturn(n.route));}}
+  else if(action==='read-notices'){visibleNotices().forEach(n=>n.read=true);persist();openNotifications();updateNotificationBadge();}
+  else if(action==='open-notice'){const n=visibleNotices().find(x=>x.id===b.dataset.id);if(n){n.read=true;persist();navigate(safeReturn(n.route));}}
   else if(action==='enable-device-notifications')enableDeviceNotifications();
   else if(action==='test-notification-sound')MystigoSound.play({preview:true}).then(played=>toast(played?'Este es el sonido de Mystigo.':'No se pudo reproducir. Revisa el volumen y los permisos de audio del navegador.'));
   else if(action==='calendar-plan')calendarPlan();

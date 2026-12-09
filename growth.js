@@ -94,7 +94,11 @@
     const url = baseUrl.protocol === 'file:' ? new URL('https://mystigo-oficial.github.io/mystigo-app/') : new URL(baseUrl);
     url.search = new URLSearchParams({utm_source:channel,utm_medium:'referral',utm_campaign:'viaje_compartido'});
     const ref = window.MystigoReferral?.code();
-    if (ref) url.searchParams.set('ref',ref);
+    if (ref) {
+      url.searchParams.set('ref',ref);
+      const gift = window.MystigoReferral.gift?.();
+      if (gift) url.searchParams.set('gift', gift);
+    }
     const fields = new URLSearchParams({de:'amigo'});
     if (plan) fields.set('ruta',encodeDays(d,plan.days));
     url.hash = 'destino/' + d.id + '?' + fields;

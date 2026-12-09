@@ -26,18 +26,30 @@
   const localProfiles = () => (Array.isArray(state.streakProfiles) ? state.streakProfiles : []);
   const codeFor = id => 'MY-' + String(id).replace(/[^a-zA-Z0-9]/g,'').slice(0,6).toUpperCase().padEnd(6,'0');
   const myCode = () => state.profile?.id ? codeFor(state.profile.id) : null;
+  function giftKey() {
+    if (!state.profile?.id) return '';
+    const u = me();
+    u.invites ||= [];
+    if (!u.currentGift) {
+      u.currentGift = crypto.randomUUID();
+      u.invites.push(u.currentGift);
+      save();
+    }
+    return u.currentGift;
+  }
   const baseUrl = () => location.protocol === 'file:' ? OFFICIAL : location.origin + location.pathname;
   const inviteLink = (channel = 'enlace') => {
     const code = myCode(); if (!code) return null;
-    return baseUrl() + '?' + new URLSearchParams({ref:code, utm_source:channel, utm_medium:'referral', utm_campaign:'invita_amigos'}) + '#inicio';
+    return baseUrl() + '?' + new URLSearchParams({ref:code, gift:giftKey(), utm_source:channel, utm_medium:'referral', utm_campaign:'invita_amigos'}) + '#inicio';
   };
 
   // ---------- captura de la invitación recibida ----------
   (function captureReferral() {
     const code = new URLSearchParams(location.search).get('ref');
     if (!code || !REF_RE.test(code)) return;
-    if (!db.ref) { // atribución de primer contacto: no se sobrescribe
-      db.ref = {code, at:new Date().toISOString(), knownProfiles:localProfiles().map(p => p.id)};
+    const gift = new URLSearchParams(location.search).get('gift');
+    if (!db.ref || (db.ref.claimed && gift && gift !== db.ref.gift)) {
+      db.ref = {code, gift:/^[a-f0-9-]{36}$/.test(gift || '') ? gift : null, at:new Date().toISOString(), knownProfiles:localProfiles().map(p => p.id)};
       save();
     }
     metrics('referral_open', {item_id:code});
@@ -45,7 +57,7 @@
 
   // Atribuye un perfil recién creado a la invitación (una sola vez, nunca autorreferencia).
   function resolveAttribution() {
-    if (!db.ref || !state.profile?.id) return;
+    if (!db.ref || db.ref.claimed || !state.profile?.id) return;
     const u = me();
     if (u.referredBy || u.refChecked) return;
     u.refChecked = true;
@@ -53,13 +65,14 @@
     const preexisting = db.ref.knownProfiles.includes(id);
     const ownCodes = localProfiles().map(p => codeFor(p.id));
     const self = db.ref.code === codeFor(id) || ownCodes.includes(db.ref.code); // el código pertenece a un perfil de este mismo dispositivo
-    if (!preexisting && !self) { u.referredBy = db.ref.code; metrics('referral_signup', {item_id:db.ref.code}); }
+    if (!preexisting && !self) { u.referredBy = db.ref.code; u.gift = db.ref.gift; db.ref.claimed = id; metrics('referral_signup', {item_id:db.ref.code}); }
     save();
   }
 
   // ---------- invitaciones ----------
   function registerShare(channel) {
     const u = me(), now = Date.now();
+    u.currentGift = null; save();
     const last = u.shares[u.shares.length - 1];
     if (last && last.c === channel && now - last.t < 60000) return false; // evita contar el mismo gesto dos veces
     u.shares.push({c:channel, t:now});
@@ -68,7 +81,7 @@
     metrics('invite_shared', {method:channel});
     return true;
   }
-  window.MystigoReferral = {code:myCode, shared:registerShare};
+  window.MystigoReferral = {code:myCode, gift:giftKey, shared:registerShare};
 
   function invitePanel() {
     if (!state.profile) {
@@ -82,7 +95,7 @@
       : `¡${n} invitaciones compartidas! Tu entusiasmo hace crecer a MYSTIGO.`;
     const origin = u.referredBy ? `<p class="invite-origin">Llegaste a MYSTIGO por la recomendación del código <strong>${esc(u.referredBy)}</strong>.</p>` : '';
     return `<section class="panel invite-panel" id="invita"><div class="eyebrow">INVITA A TUS AMIGOS</div><h2>Viajar es mejor en compañía.</h2>
-      <p>${esc(msg)}</p>${origin}
+      <p>${esc(msg)}</p><p>Tu invitado recibe S/ 5 en su primera planificación. Cuando termine ese viaje, podrá compartir contigo un comprobante por un crédito de demostración.</p>${origin}
       <div class="invite-code"><span>Tu código personal</span><strong>${esc(code)}</strong></div>
       <label class="share-link">Tu enlace personalizado<input type="url" readonly value="${esc(link)}" data-w13-link></label>
       <div class="form-actions"><button class="button" data-action="w13-copy-invite">Copiar enlace</button>
@@ -108,7 +121,7 @@
   }
   function referralBanner() {
     if (!db.ref || state.profile) return '';
-    return `<section class="panel invitation"><div class="eyebrow">UN AMIGO TE INVITÓ</div><h2>Descubre tu propio destino.</h2><p>Crea tu perfil gratis y organiza un viaje a tu medida.</p><a class="button" href="#registro?modo=nuevo">Crear mi perfil</a></section>`;
+    return `<section class="panel invitation"><div class="eyebrow">UN AMIGO TE INVITÓ</div><h2>Descubre tu propio destino.</h2><p>Crea tu perfil desde esta invitación y recibe S/ 5 de descuento de demostración en tu primera planificación.</p><a class="button" href="#registro?modo=nuevo">Crear mi perfil</a></section>`;
   }
 
   // ---------- recomendaciones y comparador ----------
@@ -208,7 +221,7 @@
         <div class="field"><label for="w13-start">Fecha de inicio del viaje</label><input id="w13-start" name="start" type="date" value="${esc(p.date)}"></div>
         <div class="field wide"><button class="button" type="submit">Guardar cambios del viaje</button> <span id="w13-trip-status" role="status"></span></div>
       </form>
-      <h3>Fechas importantes</h3>${dates ? `<ul class="w13-places">${dates}</ul>` : '<p class="muted">Aún no registras fechas (pago de pasajes, reservas, documentos…).</p>'}
+      ${p.surprise && state.profile ? '<p class="storage-note">Al guardar un viaje sorpresa como completado después de su última jornada, se incorpora a tu pasaporte con un sello permanente y un crédito de demostración.</p>' : ''}<h3>Fechas importantes</h3>${dates ? `<ul class="w13-places">${dates}</ul>` : '<p class="muted">Aún no registras fechas (pago de pasajes, reservas, documentos…).</p>'}
       <form id="w13-date-form" data-plan="${esc(p.id)}" class="form-grid" novalidate><div class="field"><label for="w13-dlabel">Nombre de la fecha</label><input id="w13-dlabel" name="label" maxlength="60" placeholder="Ej.: Reservar alojamiento"></div><div class="field"><label for="w13-ddate">Fecha</label><input id="w13-ddate" name="date" type="date"></div><div class="field"><button class="button outline" type="submit">Agregar fecha</button></div></form>
       ${rel.length ? `<h3>Relacionado con este viaje</h3><div class="w13-minis">${rel.map(d => mini(d, 'También te puede gustar')).join('')}</div>` : ''}
       <p class="storage-note">Tus datos se guardan en este navegador. Los recordatorios aparecen dentro de MYSTIGO al abrir la app; no se envían correos ni notificaciones externas.</p></section>`;
@@ -289,8 +302,9 @@
   const priorSaveCurrent = saveCurrent;
   saveCurrent = function (show = true) {
     const isNew = currentPlan && !state.plans.some(p => p.id === currentPlan.id);
-    priorSaveCurrent(show);
+    const saved = priorSaveCurrent(show);
     if (isNew && currentPlan && state.plans.some(p => p.id === currentPlan.id)) metrics('plan_created', {item_id:currentPlan.id});
+    return saved;
   };
 
   // ---------- acciones ----------
@@ -302,9 +316,9 @@
       const link = inviteLink('enlace');
       try { await navigator.clipboard.writeText(link); toast('Enlace copiado. Ya puedes enviarlo.'); }
       catch { const i = $('[data-w13-link]'); i?.focus(); i?.select(); toast('Copia el enlace del campo y envíalo.'); return; }
-      if (registerShare('enlace')) refreshInvite();
+      registerShare('enlace'); refreshInvite();
     } else if (a === 'w13-wa-invite') {
-      if (registerShare('whatsapp')) setTimeout(refreshInvite, 0);
+      registerShare('whatsapp'); setTimeout(refreshInvite, 0);
     } else if (a === 'w13-unplace') {
       const i = state.selected.indexOf(b.dataset.key);
       if (i >= 0) { state.selected.splice(i, 1); persist(); toast('Lugar retirado de tu selección.'); render(); }
@@ -315,7 +329,15 @@
     }
   });
   function refreshInvite() { const el = $('#invita'); if (el) el.outerHTML = invitePanel(); }
-  function storeTrip(p, t) { me().trips[p.id] = {...t, updated:new Date().toISOString()}; save(); metrics('trip_updated', {item_id:p.id}); }
+  function storeTrip(p, t) {
+    const trips = me().trips, old = trips[p.id];
+    trips[p.id] = {...t, updated:new Date().toISOString()};
+    if (!save()) {
+      if (old) trips[p.id] = old; else delete trips[p.id];
+      toast('No se pudo guardar el viaje en este navegador.'); return false;
+    }
+    metrics('trip_updated', {item_id:p.id}); return true;
+  }
 
   document.addEventListener('change', e => {
     const s = e.target.closest('[data-w13-compare]');
@@ -353,13 +375,34 @@
     if (!STATUSES.some(x => x[0] === st)) return say('Elige un estado válido.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || isNaN(new Date(start + 'T12:00:00'))) return say('Elige una fecha de inicio válida.');
     const t = tripOf(p);
-    storeTrip(p, {...t, total:Math.round(total * 100) / 100, saved:Math.round(saved * 100) / 100, status:st});
+    const issue = window.MystigoRewards?.checkCompletion(p, t, st, start);
+    if (issue) return say(issue);
+    const stamp = t.stamp || (st === 'done' && p.surprise && state.profile?.id
+      ? {dest:p.dest, end:datePlus(start, p.days.length - 1)} : null);
+    if (!storeTrip(p, {...t, ...(stamp ? {stamp} : {}), total:Math.round(total * 100) / 100, saved:Math.round(saved * 100) / 100, status:st})) return;
+    if (stamp && !p.rewardOwner) { p.rewardOwner = uid(); persist(); }
     if (start !== p.date) { p.date = start; if (currentPlan?.id === p.id) currentPlan.date = start; persist(); }
     render(); toast('Viaje actualizado.');
   });
 
   // Expone utilidades de prueba y de lectura para el panel (solo conteos, sin datos personales).
-  window.MystigoW13 = {codeFor, calc, savingMessage, inviteLink, reminders};
+  function preserveCompletedTrips() {
+    if (!state.profile?.id) return;
+    let changed = false;
+    const trips = me().trips;
+    for (const p of state.plans) {
+      const t = trips[p.id];
+      if (!p.surprise || (p.rewardOwner && p.rewardOwner !== uid()) || t?.status !== 'done' || t.stamp) continue;
+      const end = datePlus(p.date, p.days.length - 1);
+      if (travelDayNumber(end) !== null && end <= today()) { t.stamp = {dest:p.dest, end}; changed = true; }
+    }
+    if (changed) save();
+  }
+  window.MystigoW13 = {preserveCompletedTrips, codeFor, calc, savingMessage, inviteLink, reminders,
+    traveler:me, reload() { db = read(); },
+    reset() { db = {users:{}, ref:null}; localStorage.removeItem(STORE); }
+  };
+  window.addEventListener('storage', e => { if (e.key === STORE || e.key === null) db = read(); });
   resolveAttribution();
   render();
 })();
