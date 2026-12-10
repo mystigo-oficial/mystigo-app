@@ -145,8 +145,8 @@
   function openTrailer() {
     const cities=['world-es','world-tr','world-ae'].map(destination);
     openModal(`<div class="eyebrow">VIAJES SORPRESA</div><h2>¿Qué ciudad te espera?</h2>
-      <video class="travel-film" controls playsinline preload="metadata" poster="world-es.jpg" aria-label="Tres destinos en doce segundos"><source src="viajes-sorpresa.mp4" type="video/mp4"><a href="viajes-sorpresa.mp4">Abrir el video</a></video>
-      <details class="faq"><summary>Escenas y fotografías</summary><p>Un recorrido sin voz por las azoteas de Madrid, las dos orillas de Estambul y el horizonte de Dubái.</p>
+      <video class="travel-film" controls playsinline preload="metadata" poster="viajes-sorpresa-portada.jpg" aria-label="Madrid, Estambul y Dubái en doce segundos, con música instrumental"><source src="viajes-sorpresa.mp4?v=musica1" type="video/mp4"><a href="viajes-sorpresa.mp4?v=musica1">Abrir el video</a></video>
+      <details class="faq"><summary>Escenas y fotografías</summary><p>Un recorrido por las azoteas de Madrid, las dos orillas de Estambul y el horizonte de Dubái, con música instrumental original de guitarra y marimba.</p>
       ${cities.map(d=>`<p>${esc(d.name)} · <a href="${esc(d.photoCredit.source)}" target="_blank" rel="noopener noreferrer">${esc(d.photoCredit.author)} · CC0</a></p>`).join('')}</details>
       <button class="button yellow" data-action="surprise-now">Descubre tu próximo destino</button>`);
     const video=$('#modal video');
